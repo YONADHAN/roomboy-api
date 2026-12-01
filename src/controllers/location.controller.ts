@@ -5,6 +5,7 @@ import {
   UpdateLocationSchema,
   LocationQuerySchema,
 } from '@/validations/location.validation.js'
+import { paramOf } from '@/validations/common.validation.js'
 
 const locationService = new LocationService()
 
@@ -22,25 +23,23 @@ export class LocationController {
   }
 
   async getById(req: Request, res: Response) {
-    const location = await locationService.getById(req.params.id)
-    if (!location) return res.status(404).json({ message: 'Not found' })
+    const location = await locationService.getById(paramOf(req, 'id'))
     res.json(location)
   }
 
   async update(req: Request, res: Response) {
     const data = UpdateLocationSchema.parse(req.body)
-    const location = await locationService.update(req.params.id, data)
+    const location = await locationService.update(paramOf(req, 'id'), data)
     res.json(location)
   }
 
   async toggleStatus(req: Request, res: Response) {
-    const location = await locationService.toggleStatus(req.params.id)
+    const location = await locationService.toggleStatus(paramOf(req, 'id'))
     res.json(location)
   }
 
   async delete(req: Request, res: Response) {
-    const location = await locationService.delete(req.params.id)
-    if (!location) return res.status(404).json({ message: 'Not found' })
+    await locationService.delete(paramOf(req, 'id'))
     res.json({ message: 'Location deleted successfully' })
   }
 }

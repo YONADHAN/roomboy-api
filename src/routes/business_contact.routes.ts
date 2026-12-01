@@ -1,11 +1,13 @@
 import { Router } from 'express'
 import { BusinessContactController } from '@/controllers/business_contact.controller.js'
-import { authMiddleware } from '@/middlewares/auth.middleware.js'
+import { adminOnly } from '@/middlewares/auth.middleware.js'
+import { validateObjectIdParam } from '@/validations/common.validation.js'
 
 const router = Router()
 const controller = new BusinessContactController()
 
-router.use(authMiddleware)
+router.use(...adminOnly)
+router.param('id', validateObjectIdParam)
 
 router.post('/', controller.create)
 router.get('/', controller.list)

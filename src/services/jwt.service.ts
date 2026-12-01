@@ -1,41 +1,64 @@
-import jwt, { JwtPayload } from 'jsonwebtoken'
-import { AUTH_CONSTANTS } from '@/constants/auth.constants.js'
+import jwt from 'jsonwebtoken'
+import { z } from 'zod'
+import { getEnv } from '@/config/env.js'
+import type { UserRole } from '@/models/user.model.js'
 
-interface TokenPayload {
+export interface TokenPayload {
   userId: string
-  role: 'admin' | 'user'
+  role: UserRole
+  /** User.tokenVersion at the time the token was issued. */
+  tv: number
 }
 
+const TokenPayloadSchema = z.object({
+  userId: z.string().min(1),
+  role: z.enum(['user', 'admin']),
+  tv: z.number().int().min(0),
+})
+
+const ACCESS_AUDIENCE = 'roomboy-access'
+const REFRESH_AUDIENCE = 'roomboy-refresh'
+const ISSUER = 'roomboy-api'
+
+type ExpiresIn = NonNullable<jwt.SignOptions['expiresIn']>
+
 export class JWTService {
-  private accessSecret = process.env.JWT_ACCESS_SECRET as string
-  private refreshSecret = process.env.JWT_REFRESH_SECRET as string
-
-  // 🔐 CREATE ACCESS TOKEN
   signAccessToken(payload: TokenPayload): string {
-    return jwt.sign(payload, this.accessSecret, {
-      expiresIn: AUTH_CONSTANTS.ACCESS_TOKEN_EXPIRY,
+    const env = getEnv()
+    return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
+      expiresIn: env.ACCESS_TOKEN_EXPIRY as ExpiresIn,
+      audience: ACCESS_AUDIENCE,
+      issuer: ISSUER,
+      algorithm: 'HS256',
     })
   }
 
-  // 🔐 CREATE REFRESH TOKEN
   signRefreshToken(payload: TokenPayload): string {
-    return jwt.sign(payload, this.refreshSecret, {
-      expiresIn: AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRY,
+    const env = getEnv()
+    return jwt.sign(payload, env.JWT_REFRESH_SECRET, {
+      expiresIn: env.REFRESH_TOKEN_EXPIRY as ExpiresIn,
+      audience: REFRESH_AUDIENCE,
+      issuer: ISSUER,
+      algorithm: 'HS256',
     })
   }
 
-  // ✅ VERIFY ACCESS TOKEN
-  verifyAccessToken(token: string): JwtPayload {
-    return jwt.verify(token, this.accessSecret) as JwtPayload
+  /** Throws (JsonWebTokenError / TokenExpiredError / ZodError) when the token is invalid. */
+  verifyAccessToken(token: string): TokenPayload {
+    const decoded = jwt.verify(token, getEnv().JWT_ACCESS_SECRET, {
+      audience: ACCESS_AUDIENCE,
+      issuer: ISSUER,
+      algorithms: ['HS256'],
+    })
+    return TokenPayloadSchema.parse(decoded)
   }
 
-  // ✅ VERIFY REFRESH TOKEN
-  verifyRefreshToken(token: string): JwtPayload {
-    return jwt.verify(token, this.refreshSecret) as JwtPayload
-  }
-
-  // 🧠 DECODE ACCESS TOKEN (NO VERIFY)
-  decodeAccessToken(token: string): JwtPayload | null {
-    return jwt.decode(token) as JwtPayload | null
+  verifyRefreshToken(token: string): TokenPayload {
+    const decoded = jwt.verify(token, getEnv().JWT_REFRESH_SECRET, {
+      audience: REFRESH_AUDIENCE,
+      issuer: ISSUER,
+      algorithms: ['HS256'],
+    })
+    return TokenPayloadSchema.parse(decoded)
   }
 }

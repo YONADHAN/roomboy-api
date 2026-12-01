@@ -1,56 +1,78 @@
 import { Request, Response, NextFunction } from 'express'
 import { ZodError } from 'zod'
+import mongoose from 'mongoose'
 import { AppError } from '@/constants/app-error.js'
 
-export const errorMiddleware = (
-  err: unknown,
-  _req: Request,
-  res: Response,
-  _next: NextFunction
-) => {
-  // Zod validation errors
+interface ErrorBody {
+  message: string
+  code?: string
+  errors?: { path: string; message: string }[]
+}
+
+const formatZodIssues = (error: ZodError) =>
+  error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }))
+
+const hasNumericCode = (err: unknown, code: number): err is { code: number; keyPattern?: object } =>
+  typeof err === 'object' && err !== null && (err as { code?: unknown }).code === code
+
+/** body-parser errors carry `type` and `status`. */
+const bodyParserError = (err: unknown): { status: number; type: string } | null => {
+  if (typeof err !== 'object' || err === null) return null
+  const { type, status } = err as { type?: unknown; status?: unknown }
+  return typeof type === 'string' && typeof status === 'number' ? { type, status } : null
+}
+
+export const errorMiddleware = (err: unknown, req: Request, res: Response, _next: NextFunction) => {
+  const send = (status: number, body: ErrorBody) => res.status(status).json(body)
+
   if (err instanceof ZodError) {
-    return res.status(400).json({
-      message: 'Validation failed',
-      errors: err.issues,
+    const errors = formatZodIssues(err)
+    const first = errors[0]
+    return send(400, {
+      message: first ? `Validation failed: ${first.path ? `${first.path}: ` : ''}${first.message}` : 'Validation failed',
+      code: 'VALIDATION_ERROR',
+      errors,
     })
   }
 
-  // Custom app errors
   if (err instanceof AppError) {
-    return res.status(err.statusCode).json({
-      message: err.message,
-      code: err.code,
-    })
+    const body: ErrorBody = { message: err.message, code: err.code }
+    if (Array.isArray(err.details)) body.errors = err.details
+    return send(err.statusCode, body)
   }
 
-  // Mongoose validation errors
-  if (err && (err as any).name === 'ValidationError') {
-    return res.status(400).json({
-      message: 'Validation failed',
-      errors: (err as any).errors,
-    })
+  if (err instanceof mongoose.Error.ValidationError) {
+    const errors = Object.entries(err.errors).map(([path, e]) => ({ path, message: e.message }))
+    return send(400, { message: 'Validation failed', code: 'VALIDATION_ERROR', errors })
   }
 
-  // Mongoose duplicate key error
-  if (err && (err as any).code === 11000) {
-    const field = Object.keys((err as any).keyPattern || {})[0] || 'field'
-    return res.status(400).json({
-      message: `Duplicate value for ${field}`,
-    })
+  if (err instanceof mongoose.Error.CastError) {
+    return send(400, { message: `Invalid value for ${err.path}`, code: 'INVALID_ID' })
   }
 
-  // Mongoose cast error (invalid ID)
-  if (err && (err as any).name === 'CastError') {
-    return res.status(400).json({
-      message: `Invalid ${(err as any).path}: ${(err as any).value}`,
-    })
+  if (hasNumericCode(err, 11000)) {
+    const field = Object.keys(err.keyPattern ?? {})[0] ?? 'field'
+    return send(409, { message: `A record with this ${field} already exists`, code: 'DUPLICATE_KEY' })
   }
 
-  // Unknown / system errors
-  console.error('Unhandled error:', err)
+  const parserError = bodyParserError(err)
+  if (parserError) {
+    if (parserError.type === 'entity.parse.failed') {
+      return send(400, { message: 'Malformed JSON body', code: 'INVALID_JSON' })
+    }
+    if (parserError.type === 'entity.too.large') {
+      return send(413, { message: 'Request body is too large', code: 'PAYLOAD_TOO_LARGE' })
+    }
+    if (parserError.status >= 400 && parserError.status < 500) {
+      return send(parserError.status, { message: 'Invalid request body', code: 'INVALID_BODY' })
+    }
+  }
 
-  return res.status(500).json({
-    message: (err as any)?.message || 'Internal server error',
-  })
+  // Unknown / system errors: log the details, never leak them to the client.
+  console.error(`Unhandled error on ${req.method} ${req.originalUrl}:`, err)
+  return send(500, { message: 'Internal server error', code: 'INTERNAL_ERROR' })
+}
+
+export const notFoundHandler = (req: Request, res: Response) => {
+  res.status(404).json({ message: `Route ${req.method} ${req.path} not found`, code: 'ROUTE_NOT_FOUND' })
 }

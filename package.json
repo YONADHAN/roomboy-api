@@ -9,10 +9,14 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc && tsc-alias",
     "start": "node dist/server.js",
-    "lint": "eslint src --ext .ts",
-    "format": "prettier --write src"
+    "lint": "eslint src tests",
+    "format": "prettier --write src",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "test": "node --import tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "smoke": "node scripts/smoke-test.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.2",
     "@types/bcrypt": "^6.0.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
@@ -24,6 +28,7 @@
     "@typescript-eslint/parser": "^8.50.1",
     "eslint": "^9.39.2",
     "eslint-config-prettier": "^10.1.8",
+    "globals": "^14.0.0",
     "prettier": "^3.7.4",
     "tsc-alias": "^1.8.16",
     "tsconfig-paths": "^4.2.0",

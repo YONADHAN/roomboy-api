@@ -1,12 +1,13 @@
-// location.routes.ts
 import { Router } from 'express'
 import { LocationController } from '@/controllers/location.controller.js'
-import { authMiddleware } from '@/middlewares/auth.middleware.js'
+import { adminOnly } from '@/middlewares/auth.middleware.js'
+import { validateObjectIdParam } from '@/validations/common.validation.js'
 
 const router = Router()
 const controller = new LocationController()
 
-router.use(authMiddleware)
+router.use(...adminOnly)
+router.param('id', validateObjectIdParam)
 
 router.post('/', controller.create)
 router.get('/', controller.list)

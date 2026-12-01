@@ -1,12 +1,14 @@
 import { Router } from 'express'
 import { FieldDefinitionController } from '@/controllers/field-definition.controller.js'
-import { authMiddleware } from '@/middlewares/auth.middleware.js'
+import { adminOnly } from '@/middlewares/auth.middleware.js'
+import { validateObjectIdParam } from '@/validations/common.validation.js'
 
 const router = Router()
 const controller = new FieldDefinitionController()
 
-// All routes require authentication
-router.use(authMiddleware)
+// All routes require an authenticated admin
+router.use(...adminOnly)
+router.param('id', validateObjectIdParam)
 
 router.post('/', controller.create)
 router.get('/', controller.list)

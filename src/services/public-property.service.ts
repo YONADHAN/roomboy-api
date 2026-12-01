@@ -1,49 +1,120 @@
-import { PublicPropertyRepository, IPublicProperty } from '@/repositories/public-property.repository.js'
+import { Types } from 'mongoose'
+import { PublicPropertyRepository, PublicPropertyDocument } from '@/repositories/public-property.repository.js'
 import { LocationRepository } from '@/repositories/location.repository.js'
+import { FieldDefinitionRepository } from '@/repositories/field-definition.repository.js'
 import { PublicPropertyQueryDTO } from '@/validations/public-property.validation.js'
-import { IProperty } from '@/models/property.model.js'
-import { IFieldDefinition } from '@/models/field-definition.model.js'
+import { EntityType } from '@/models/field-definition.model.js'
+import { NotFoundError } from '@/constants/app-error.js'
+import {
+  buildPublicPropertyFilter,
+  buildPublicPropertySort,
+  PRICE_ATTRIBUTE,
+} from '@/services/public-property-filter.js'
+import type { FieldDefinitionLike } from '@/services/dynamic-attribute-validation.service.js'
+
+/** Response shape consumed by roomboy-public (kept backwards compatible). */
+export interface PublicPropertyDTO {
+  _id: string
+  propertyId: string
+  slug: string
+  title: string
+  price: number
+  mainImage: string
+  images: string[]
+  location: { city: string; address: string }
+  address: PublicPropertyDocument['address']
+  coordinates?: { lat: number; lng: number }
+  attributes: Record<string, unknown>
+  createdAt: Date
+  updatedAt: Date
+}
+
+const priceOf = (attributes: Record<string, unknown>): number => {
+  for (const key of [PRICE_ATTRIBUTE, 'price', 'rent']) {
+    const value = Number(attributes[key])
+    if (Number.isFinite(value) && value > 0) return value
+  }
+  return 0
+}
+
+/** Maps a DB document to the public DTO, exposing only attributes of active fields. */
+export const toPublicProperty = (doc: PublicPropertyDocument, activeKeys: Set<string>): PublicPropertyDTO => {
+  const attributes = Object.fromEntries(
+    Object.entries(doc.attributes ?? {}).filter(([key]) => activeKeys.has(key))
+  )
+  return {
+    _id: String(doc._id),
+    propertyId: doc.propertyId,
+    slug: doc.slug || doc.propertyId,
+    title: doc.title,
+    price: priceOf(attributes),
+    mainImage: doc.images?.[0] ?? '',
+    images: doc.images ?? [],
+    location: {
+      city: doc.address?.city ?? '',
+      address: doc.address?.locality || doc.address?.street || '',
+    },
+    address: doc.address ?? {},
+    coordinates: doc.coordinates,
+    attributes,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  }
+}
 
 export class PublicPropertyService {
-    private repository: PublicPropertyRepository
-    private locationRepository: LocationRepository
+  private repository = new PublicPropertyRepository()
+  private locationRepository = new LocationRepository()
+  private fieldDefinitionRepository = new FieldDefinitionRepository()
 
-    constructor() {
-        this.repository = new PublicPropertyRepository()
-        this.locationRepository = new LocationRepository()
+  private async activeDefinitions(entityType: EntityType = 'property'): Promise<FieldDefinitionLike[]> {
+    return (await this.fieldDefinitionRepository.findActiveByEntityType(entityType)) as FieldDefinitionLike[]
+  }
+
+  async getAll(query: PublicPropertyQueryDTO, rawQuery: Record<string, unknown>) {
+    const definitions = await this.activeDefinitions()
+
+    let locationId: Types.ObjectId | null = null
+    if (query.location) {
+      const location = await this.locationRepository.getLocationBySlug(query.location)
+      if (location?.isActive) locationId = location._id as Types.ObjectId
     }
 
-    async getAll(query: PublicPropertyQueryDTO, allQueryParams: Record<string, any>) {
-        // Extract dynamic attribute filters from query params
-        const dynamicFilters: Record<string, any> = {}
-        const knownParams = ['city', 'locality', 'search', 'page', 'limit', 'location']
+    const filter = buildPublicPropertyFilter({ query, rawQuery, definitions, locationId })
+    const { data, total } = await this.repository.findAll(
+      filter,
+      buildPublicPropertySort(query.sort),
+      query.page,
+      query.limit
+    )
 
-        for (const [key, value] of Object.entries(allQueryParams)) {
-            if (!knownParams.includes(key) && value !== undefined) {
-                dynamicFilters[key] = value
-            }
-        }
-
-        if (query.location) {
-            const locationDoc = await this.locationRepository.getLocationBySlug(query.location)
-            if (locationDoc) {
-                dynamicFilters.locationId = locationDoc._id
-            }
-        }
-
-        // We no longer need to look up locationId. Repository handles "location" slug logic directly.
-        return await this.repository.findAll(query, dynamicFilters)
+    const activeKeys = new Set(definitions.map((def) => def.fieldKey))
+    return {
+      data: data.map((doc) => toPublicProperty(doc, activeKeys)),
+      meta: {
+        total,
+        page: query.page,
+        limit: query.limit,
+        totalPages: Math.ceil(total / query.limit),
+      },
     }
+  }
 
-    async getById(id: string): Promise<IPublicProperty | null> {
-        return await this.repository.findById(id)
-    }
+  async getById(id: string): Promise<PublicPropertyDTO> {
+    const doc = await this.repository.findById(id)
+    if (!doc) throw new NotFoundError('Property')
+    const definitions = await this.activeDefinitions()
+    return toPublicProperty(doc, new Set(definitions.map((def) => def.fieldKey)))
+  }
 
-    async getBySlug(slug: string): Promise<IPublicProperty | null> {
-        return await this.repository.findBySlug(slug)
-    }
+  async getBySlug(slug: string): Promise<PublicPropertyDTO> {
+    const doc = await this.repository.findBySlug(slug)
+    if (!doc) throw new NotFoundError('Property')
+    const definitions = await this.activeDefinitions()
+    return toPublicProperty(doc, new Set(definitions.map((def) => def.fieldKey)))
+  }
 
-    async getFieldDefinitions(entityType: string): Promise<IFieldDefinition[]> {
-        return await this.repository.findActiveFieldDefinitions(entityType)
-    }
+  async getFieldDefinitions(entityType: EntityType) {
+    return await this.fieldDefinitionRepository.findActiveByEntityType(entityType)
+  }
 }

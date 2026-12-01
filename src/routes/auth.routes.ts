@@ -1,13 +1,21 @@
 import { Router } from 'express'
 import { AuthController } from '@/controllers/auth.controller.js'
-import { authMiddleware } from '@/middlewares/auth.middleware.js'
+import { adminOnly } from '@/middlewares/auth.middleware.js'
+import {
+  authLimiter,
+  signinLimiterPerAccount,
+  signinLimiterPerIp,
+} from '@/middlewares/rate-limit.middleware.js'
 
 const router = Router()
 const controller = new AuthController()
 
-router.post('/signin', controller.signin)
+router.use(authLimiter)
+
+router.post('/signin', signinLimiterPerIp, signinLimiterPerAccount, controller.signin)
 router.post('/refresh', controller.refresh)
 router.post('/logout', controller.logout)
-router.post('/change-password', authMiddleware, controller.changePassword)
+router.get('/me', ...adminOnly, controller.me)
+router.post('/change-password', ...adminOnly, controller.changePassword)
 
 export default router

@@ -1,64 +1,51 @@
-import { Request, Response, NextFunction } from 'express'
+import { Request, Response } from 'express'
 import { AuthService } from '@/services/feature/auth.service.js'
-import { SignInSchema } from '@/validations/auth.validation.js'
+import { SignInSchema, ChangePasswordSchema } from '@/validations/auth.validation.js'
 import { AUTH_CONSTANTS } from '@/constants/auth.constants.js'
+import { RefreshFailedError, SessionExpiredError } from '@/constants/auth-errors.js'
 
 const authService = new AuthService()
 
+// Express 5 forwards rejected promises from async handlers to the error middleware.
 export class AuthController {
-  async signin(req: Request, res: Response, next: NextFunction) {
-    try {
-      const data = SignInSchema.parse(req.body)
-      const user = await authService.signin(data, res)
-
-      return res.status(200).json({
-        success: true,
-        user,
-      })
-    } catch (error) {
-      next(error) // 🔥 delegate to global middleware
-    }
+  async signin(req: Request, res: Response) {
+    const data = SignInSchema.parse(req.body)
+    const user = await authService.signin(data, res)
+    res.status(200).json({ success: true, user })
   }
 
-  async refresh(req: Request, res: Response, next: NextFunction) {
-    try {
-      const token = req.cookies?.[AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE]
-      if (!token) {
-        return res.status(401).json({ message: 'No refresh token' })
-      }
-
-      await authService.refresh(token, res)
-
-      return res.status(200).json({ success: true, message: 'Token refreshed' })
-    } catch (error) {
-      next(error)
+  async refresh(req: Request, res: Response) {
+    const token: unknown = req.cookies?.[AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE]
+    if (typeof token !== 'string' || !token) {
+      throw new RefreshFailedError('No refresh token')
     }
+
+    await authService.refresh(token, res)
+    res.status(200).json({ success: true, message: 'Token refreshed' })
   }
 
   async logout(req: Request, res: Response) {
-    res.clearCookie(AUTH_CONSTANTS.ACCESS_TOKEN_COOKIE)
-    res.clearCookie(AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE)
-
+    await authService.logout({
+      access: req.cookies?.[AUTH_CONSTANTS.ACCESS_TOKEN_COOKIE],
+      refresh: req.cookies?.[AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE],
+    })
+    authService.clearSession(res)
     res.status(200).json({ success: true, message: 'Logged out successfully' })
   }
 
-  async changePassword(req: Request, res: Response, next: NextFunction) {
-    try {
-      const { currentPassword, newPassword } = req.body
-      const userId = (req as any).user?.userId
+  async me(req: Request, res: Response) {
+    if (!req.user) throw new SessionExpiredError('Unauthorized')
+    const user = await authService.me(req.user.userId)
+    res.status(200).json({ success: true, user })
+  }
 
-      if (!userId) {
-        return res.status(401).json({ message: 'Unauthorized' })
-      }
+  async changePassword(req: Request, res: Response) {
+    if (!req.user) throw new SessionExpiredError('Unauthorized')
+    const data = ChangePasswordSchema.parse(req.body)
 
-      await authService.changePassword(userId, {
-        current: currentPassword,
-        new: newPassword,
-      })
-
-      res.status(200).json({ success: true, message: 'Password changed successfully' })
-    } catch (error) {
-      next(error)
-    }
+    await authService.changePassword(req.user.userId, data)
+    // All sessions (including this one) were revoked; the client must sign in again.
+    authService.clearSession(res)
+    res.status(200).json({ success: true, message: 'Password changed successfully' })
   }
 }

@@ -1,114 +1,131 @@
 import bcrypt from 'bcrypt'
 import { Response } from 'express'
 import { UserRepository } from '@/repositories/user.repository.js'
-import { JWTService } from '@/services/jwt.service.js'
+import { JWTService, TokenPayload } from '@/services/jwt.service.js'
 import { AUTH_CONSTANTS } from '@/constants/auth.constants.js'
-import { COOKIE_OPTIONS } from '@/constants/cookie.constants.js'
-import { SignInDTO } from '@/validations/auth.validation.js'
-import { InvalidCredentialsError } from '@/constants/auth-errors.js'
+import { getCookieOptions } from '@/constants/cookie.constants.js'
+import { getEnv, durationToMs } from '@/config/env.js'
+import { SignInDTO, ChangePasswordDTO } from '@/validations/auth.validation.js'
+import { InvalidCredentialsError, RefreshFailedError } from '@/constants/auth-errors.js'
+import { BadRequestError, NotFoundError } from '@/constants/app-error.js'
+
+export const BCRYPT_ROUNDS = 12
 
 const userRepo = new UserRepository()
 const jwtService = new JWTService()
 
+// Compared against when the email is unknown so response timing does not reveal
+// whether an account exists.
+const DUMMY_HASH = bcrypt.hashSync('roomboy-timing-equaliser', BCRYPT_ROUNDS)
+
+export interface PublicUser {
+  name: string
+  email: string
+  role: 'user' | 'admin'
+}
+
 export class AuthService {
-  async signin(data: SignInDTO, res: Response) {
-    const { email, password } = data
+  private issueSession(res: Response, payload: TokenPayload) {
+    const env = getEnv()
+    const cookieOptions = getCookieOptions()
 
-    const user = await userRepo.findByEmail(email)
-    if (!user) {
+    res.cookie(AUTH_CONSTANTS.ACCESS_TOKEN_COOKIE, jwtService.signAccessToken(payload), {
+      ...cookieOptions,
+      maxAge: durationToMs(env.ACCESS_TOKEN_EXPIRY),
+    })
+    res.cookie(AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE, jwtService.signRefreshToken(payload), {
+      ...cookieOptions,
+      maxAge: durationToMs(env.REFRESH_TOKEN_EXPIRY),
+    })
+  }
+
+  clearSession(res: Response) {
+    // Cookies are only removed when the attributes (path, secure, sameSite) match.
+    const cookieOptions = getCookieOptions()
+    res.clearCookie(AUTH_CONSTANTS.ACCESS_TOKEN_COOKIE, cookieOptions)
+    res.clearCookie(AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE, cookieOptions)
+  }
+
+  async signin(data: SignInDTO, res: Response): Promise<PublicUser> {
+    const user = await userRepo.findByEmailWithPassword(data.email)
+
+    const isMatch = await bcrypt.compare(data.password, user?.password ?? DUMMY_HASH)
+    if (!user || !isMatch) {
       throw new InvalidCredentialsError()
     }
 
-    const isMatch = await bcrypt.compare(password, user.password)
-    if (!isMatch) {
+    // Only administrators can use the dashboard.
+    if (user.role !== 'admin') {
       throw new InvalidCredentialsError()
     }
 
-    const payload = {
+    this.issueSession(res, {
       userId: user._id.toString(),
       role: user.role,
+      tv: user.tokenVersion ?? 0,
+    })
+
+    return { name: user.name, email: user.email, role: user.role }
+  }
+
+  /** Rotates both tokens. Fails if the refresh token was revoked by logout/password change. */
+  async refresh(token: string, res: Response): Promise<void> {
+    let payload: TokenPayload
+    try {
+      payload = jwtService.verifyRefreshToken(token)
+    } catch {
+      throw new RefreshFailedError()
     }
 
-    const accessToken = jwtService.signAccessToken(payload)
-    const refreshToken = jwtService.signRefreshToken(payload)
+    const user = await userRepo.findAuthSnapshot(payload.userId)
+    if (!user || user.tokenVersion !== payload.tv || user.role !== 'admin') {
+      throw new RefreshFailedError()
+    }
 
-    res.cookie(AUTH_CONSTANTS.ACCESS_TOKEN_COOKIE, accessToken, {
-      ...COOKIE_OPTIONS,
-      maxAge: 15 * 60 * 1000,
-    })
+    this.issueSession(res, { userId: user.id, role: user.role, tv: user.tokenVersion })
+  }
 
-    res.cookie(AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE, refreshToken, {
-      ...COOKIE_OPTIONS,
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-    })
+  /** Revokes all outstanding tokens of the user identified by either cookie (if valid). */
+  async logout(tokens: { access?: unknown; refresh?: unknown }): Promise<void> {
+    const candidates: { token: unknown; verify: (t: string) => TokenPayload }[] = [
+      { token: tokens.refresh, verify: (t) => jwtService.verifyRefreshToken(t) },
+      { token: tokens.access, verify: (t) => jwtService.verifyAccessToken(t) },
+    ]
 
-    return {
-      name: user.name,
-      email: user.email,
-      role: user.role,
+    for (const { token, verify } of candidates) {
+      if (typeof token !== 'string' || !token) continue
+      try {
+        const payload = verify(token)
+        const user = await userRepo.findAuthSnapshot(payload.userId)
+        if (user && user.tokenVersion === payload.tv) {
+          await userRepo.incrementTokenVersion(user.id)
+        }
+        return
+      } catch {
+        // Invalid or expired token: nothing to revoke, try the next one.
+      }
     }
   }
 
-  async refresh(token: string, res: Response) {
-    // 1. Verify Refresh Token
-    const payload = jwtService.verifyRefreshToken(token)
-
-    // 2. Check if user still exists (optional but recommended)
-    const user = await userRepo.findByEmail(payload.userId) // Payload has userId?
-    // Wait, payload structure in jwt.service.ts has userId.
-    // Let's check jwt.service.ts again. It has (userId: string).
-    // userRepo.findByEmail expects email.
-    // I need findById in userRepo.
-
-    // For now, let's just trust the token payload or fix userRepo.
-    // userRepo usually has findById. Let's assume finding by ID is better.
-    // But I don't want to break flow if findById is missing.
-    // Let's check user.repository.ts first.
-
-    // Actually, I'll just regenerate based on payload for now to be safe and simple, 
-    // or I should verify user existence.
-    // Let's stick to payload regeneration for this iteration unless I see userRepo.
-
-    const newPayload = {
-      userId: payload.userId,
-      role: payload.role,
-    }
-
-    const newAccessToken = jwtService.signAccessToken(newPayload)
-    const newRefreshToken = jwtService.signRefreshToken(newPayload)
-
-    res.cookie(AUTH_CONSTANTS.ACCESS_TOKEN_COOKIE, newAccessToken, {
-      ...COOKIE_OPTIONS,
-      maxAge: 15 * 60 * 1000,
-    })
-
-    res.cookie(AUTH_CONSTANTS.REFRESH_TOKEN_COOKIE, newRefreshToken, {
-      ...COOKIE_OPTIONS,
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-    })
-
-    return { success: true }
-  }
-
-  async changePassword(userId: string, data: { current: string; new: string }) {
+  async me(userId: string): Promise<PublicUser> {
     const user = await userRepo.findById(userId)
+    if (!user) throw new NotFoundError('User')
+    return { name: user.name, email: user.email, role: user.role }
+  }
+
+  async changePassword(userId: string, data: ChangePasswordDTO): Promise<void> {
+    const user = await userRepo.findByIdWithPassword(userId)
     if (!user) {
-      throw new Error('User not found')
+      throw new NotFoundError('User')
     }
 
-    const isMatch = await bcrypt.compare(data.current, user.password)
+    const isMatch = await bcrypt.compare(data.currentPassword, user.password)
     if (!isMatch) {
-      throw new InvalidCredentialsError()
+      // 400 (not 401): the session itself is valid, only the supplied password is wrong.
+      throw new BadRequestError('Current password is incorrect', 'INVALID_CURRENT_PASSWORD')
     }
 
-    if (data.current === data.new) {
-      throw new Error('New password cannot be the same as the current password')
-    }
-
-    const hashedPassword = await bcrypt.hash(data.new, 10)
-    user.password = hashedPassword
-    await user.save()
-
-    return { success: true }
+    const hashedPassword = await bcrypt.hash(data.newPassword, BCRYPT_ROUNDS)
+    await userRepo.updatePasswordAndRevokeSessions(userId, hashedPassword)
   }
 }

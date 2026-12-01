@@ -1,12 +1,18 @@
-import { Schema, model, Document } from 'mongoose'
+import { Schema, model, Document, Types } from 'mongoose'
 import { randomUUID } from 'crypto'
+import type { Attributes } from '@/services/dynamic-attribute-validation.service.js'
+
+export const PROPERTY_STATUSES = ['active', 'blocked', 'pending'] as const
+export type PropertyStatus = (typeof PROPERTY_STATUSES)[number]
 
 export interface IPropertyBase {
   propertyId: string
+  /** SEO-friendly public identifier, unique. Older documents may lack it until backfilled. */
+  slug?: string
   title: string
   entityType: 'property'
-  attributes: Record<string, any>
-  location: any // ObjectId
+  attributes: Attributes
+  location: Types.ObjectId
   address: {
     street?: string
     city?: string
@@ -17,13 +23,13 @@ export interface IPropertyBase {
     lng: number
   }
   images: string[]
-  status: 'active' | 'blocked' | 'pending'
+  status: PropertyStatus
   isDeleted: boolean
   createdAt: Date
   updatedAt: Date
 }
 
-export interface IProperty extends IPropertyBase, Document { }
+export interface IProperty extends IPropertyBase, Document<Types.ObjectId> {}
 
 const PropertySchema = new Schema<IProperty>(
   {
@@ -31,6 +37,13 @@ const PropertySchema = new Schema<IProperty>(
       type: String,
       default: () => randomUUID(),
       unique: true,
+    },
+    slug: {
+      type: String,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
     },
     title: {
       type: String,
@@ -56,8 +69,8 @@ const PropertySchema = new Schema<IProperty>(
       locality: String,
     },
     coordinates: {
-      lat: { type: Number, required: true },
-      lng: { type: Number, required: true },
+      lat: { type: Number, required: true, min: -90, max: 90 },
+      lng: { type: Number, required: true, min: -180, max: 180 },
     },
     images: {
       type: [String],
@@ -65,7 +78,7 @@ const PropertySchema = new Schema<IProperty>(
     },
     status: {
       type: String,
-      enum: ['active', 'blocked', 'pending'],
+      enum: PROPERTY_STATUSES,
       default: 'pending',
     },
     isDeleted: {
@@ -81,5 +94,8 @@ PropertySchema.index({
   'address.city': 1,
   'address.locality': 1,
 })
+// Public listing: active, non-deleted, newest first.
+PropertySchema.index({ status: 1, isDeleted: 1, createdAt: -1 })
+PropertySchema.index({ location: 1, isDeleted: 1 })
 
 export const PropertyModel = model<IProperty>('Property', PropertySchema)
