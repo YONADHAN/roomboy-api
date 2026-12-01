@@ -28,6 +28,8 @@ test('property: rejects malformed location ids, out-of-range coordinates and uns
   assert.equal(CreatePropertySchema.safeParse({ ...validProperty, coordinates: { lat: 200, lng: 0 } }).success, false)
   assert.equal(CreatePropertySchema.safeParse({ ...validProperty, images: ['javascript:alert(1)'] }).success, false)
   assert.equal(CreatePropertySchema.safeParse({ ...validProperty, images: ['data:text/html,<script>'] }).success, false)
+  // Plain http images would be mixed content on the HTTPS site.
+  assert.equal(CreatePropertySchema.safeParse({ ...validProperty, images: ['http://tracker.example/p.gif'] }).success, false)
 })
 
 test('property: mass-assignment of internal fields is stripped', () => {

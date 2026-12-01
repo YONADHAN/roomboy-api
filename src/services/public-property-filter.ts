@@ -45,6 +45,8 @@ export interface BuildFilterInput {
   definitions: FieldDefinitionLike[]
   /** Resolved id of `query.location`, or null when the slug did not match a location. */
   locationId: Types.ObjectId | null
+  /** Inactive/deleted locations: their properties are never listed. */
+  hiddenLocationIds?: Types.ObjectId[]
 }
 
 /**
@@ -54,8 +56,15 @@ export interface BuildFilterInput {
  * values are coerced/validated per data type, so arbitrary query parameters
  * (utm_source, $where, …) can neither break the query nor reach MongoDB.
  */
-export const buildPublicPropertyFilter = ({ query, rawQuery, definitions, locationId }: BuildFilterInput): Filter => {
+export const buildPublicPropertyFilter = ({
+  query,
+  rawQuery,
+  definitions,
+  locationId,
+  hiddenLocationIds = [],
+}: BuildFilterInput): Filter => {
   const filter: Filter = { status: 'active', isDeleted: { $ne: true } }
+  if (hiddenLocationIds.length > 0) filter.location = { $nin: hiddenLocationIds }
   const and: Filter[] = []
 
   if (query.search) {

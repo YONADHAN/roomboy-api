@@ -74,13 +74,22 @@ export class PublicPropertyService {
   async getAll(query: PublicPropertyQueryDTO, rawQuery: Record<string, unknown>) {
     const definitions = await this.activeDefinitions()
 
+    const hiddenLocationIds = await this.locationRepository.getHiddenLocationIds()
+
     let locationId: Types.ObjectId | null = null
     if (query.location) {
       const location = await this.locationRepository.getLocationBySlug(query.location)
-      if (location?.isActive) locationId = location._id as Types.ObjectId
+      if (location) {
+        // An inactive location's id is in hiddenLocationIds, so this yields no results
+        // instead of falling back to the loose text match used for unknown slugs.
+        locationId = location._id as Types.ObjectId
+      }
     }
 
-    const filter = buildPublicPropertyFilter({ query, rawQuery, definitions, locationId })
+    const filter = buildPublicPropertyFilter({ query, rawQuery, definitions, locationId, hiddenLocationIds })
+    if (locationId && hiddenLocationIds.some((id) => id.equals(locationId))) {
+      return this.emptyPage(query)
+    }
     const { data, total } = await this.repository.findAll(
       filter,
       buildPublicPropertySort(query.sort),
@@ -100,15 +109,19 @@ export class PublicPropertyService {
     }
   }
 
+  private emptyPage(query: PublicPropertyQueryDTO) {
+    return { data: [], meta: { total: 0, page: query.page, limit: query.limit, totalPages: 0 } }
+  }
+
   async getById(id: string): Promise<PublicPropertyDTO> {
-    const doc = await this.repository.findById(id)
+    const doc = await this.repository.findById(id, await this.locationRepository.getHiddenLocationIds())
     if (!doc) throw new NotFoundError('Property')
     const definitions = await this.activeDefinitions()
     return toPublicProperty(doc, new Set(definitions.map((def) => def.fieldKey)))
   }
 
   async getBySlug(slug: string): Promise<PublicPropertyDTO> {
-    const doc = await this.repository.findBySlug(slug)
+    const doc = await this.repository.findBySlug(slug, await this.locationRepository.getHiddenLocationIds())
     if (!doc) throw new NotFoundError('Property')
     const definitions = await this.activeDefinitions()
     return toPublicProperty(doc, new Set(definitions.map((def) => def.fieldKey)))

@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto'
+import { isDuplicateKeyError } from '@/utils/db-errors.js'
 
 /**
  * Creates a URL-friendly slug from a string.
@@ -64,4 +65,23 @@ export const generateUniqueSlug = async (
   }
 
   return `${base}-${randomBytes(3).toString('hex')}`
+}
+
+/**
+ * Runs `save(slug)` with a freshly generated slug, retrying with a new one when a
+ * concurrent writer claimed the same slug between the existence check and the
+ * insert (the unique index reports that as E11000 on `slug`).
+ */
+export const withUniqueSlug = async <T>(
+  generate: () => Promise<string>,
+  save: (slug: string) => Promise<T>,
+  attempts = 5
+): Promise<T> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await save(await generate())
+    } catch (error) {
+      if (attempt >= attempts || !isDuplicateKeyError(error, 'slug')) throw error
+    }
+  }
 }

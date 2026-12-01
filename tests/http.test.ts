@@ -46,6 +46,9 @@ test('every admin route rejects unauthenticated requests with 401 SESSION_EXPIRE
     ['PUT', '/api/v1/admin/business-contacts/64b7f0f0f0f0f0f0f0f0f0f0'],
     ['GET', '/auth/me'],
     ['POST', '/auth/change-password'],
+    ['POST', '/api/v1/admin/uploads/signature'],
+    ['POST', '/api/v1/admin/uploads/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8/confirm'],
+    ['DELETE', '/api/v1/admin/uploads/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8'],
   ]
   for (const [method, path] of routes) {
     const res = await request(path, { method, headers: { Cookie: 'access_token=not-a-jwt' } })
@@ -96,15 +99,37 @@ test('malformed JSON returns 400 instead of 500', async () => {
   assert.equal((await json(res)).code, 'INVALID_JSON')
 })
 
-test('signin is rate limited per account', async () => {
+test('signin is rate limited per account, even when the client rotates X-Forwarded-For', async () => {
   signinLimiterPerAccount.reset()
   signinLimiterPerIp.reset()
   const statuses: number[] = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 11; i++) {
     // Empty password fails validation after the limiter, so no DB access is needed.
-    statuses.push((await postJson('/auth/signin', { email: 'victim@example.com', password: '' })).status)
+    const res = await postJson(
+      '/auth/signin',
+      { email: 'Victim@Example.com', password: '' },
+      { 'X-Forwarded-For': `203.0.113.${i + 1}` }
+    )
+    statuses.push(res.status)
   }
-  assert.deepEqual(statuses, [400, 400, 400, 400, 400, 429])
+  assert.deepEqual(statuses, [...Array(10).fill(400), 429])
+  signinLimiterPerAccount.reset()
+  signinLimiterPerIp.reset()
+})
+
+test('X-Forwarded-For is ignored unless TRUST_PROXY is configured', async () => {
+  signinLimiterPerAccount.reset()
+  signinLimiterPerIp.reset()
+  const statuses: number[] = []
+  for (let i = 0; i < 31; i++) {
+    const res = await postJson(
+      '/auth/signin',
+      { email: `user${i}@example.com`, password: '' },
+      { 'X-Forwarded-For': `198.51.100.${i + 1}` }
+    )
+    statuses.push(res.status)
+  }
+  assert.equal(statuses[statuses.length - 1], 429)
   signinLimiterPerAccount.reset()
   signinLimiterPerIp.reset()
 })
@@ -124,7 +149,9 @@ test('logout clears both auth cookies even without a valid session', async () =>
   assert.equal(res.status, 200)
   const cookies = res.headers.getSetCookie().join('\n')
   assert.match(cookies, /access_token=;/)
-  assert.match(cookies, /refresh_token=;/)
+  assert.match(cookies, /refresh_token=;[^\n]*Path=\/auth/)
+  // Legacy refresh cookies (Path=/) are cleared too.
+  assert.match(cookies, /refresh_token=;[^\n]*Path=\/;/)
   assert.match(cookies, /HttpOnly/)
 })
 

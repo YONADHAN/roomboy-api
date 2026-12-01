@@ -1,4 +1,4 @@
-import { generateUniqueSlug } from '@/utils/slug.utils.js'
+import { generateUniqueSlug, withUniqueSlug } from '@/utils/slug.utils.js'
 import { LocationRepository } from '@/repositories/location.repository.js'
 import { PropertyRepository } from '@/repositories/property.repository.js'
 import { CreateLocationDTO, UpdateLocationDTO, LocationQueryDTO } from '@/validations/location.validation.js'
@@ -10,11 +10,13 @@ const propertyRepo = new PropertyRepository()
 
 export class LocationService {
   async create(data: CreateLocationDTO): Promise<ILocation> {
-    const slug = await generateUniqueSlug(`${data.name} ${data.city}`, (candidate) => locationRepo.slugExists(candidate), {
-      fallback: 'location',
-    })
-
-    return await locationRepo.createLocation({ ...data, slug })
+    return await withUniqueSlug(
+      () =>
+        generateUniqueSlug(`${data.name} ${data.city}`, (candidate) => locationRepo.slugExists(candidate), {
+          fallback: 'location',
+        }),
+      (slug) => locationRepo.createLocation({ ...data, slug })
+    )
   }
 
   async getAll(query: LocationQueryDTO) {
@@ -33,16 +35,20 @@ export class LocationService {
 
     const nameChanged = data.name !== undefined && data.name !== current.name
     const cityChanged = data.city !== undefined && data.city !== current.city
-    if (nameChanged || cityChanged) {
-      // Keep the public URL in sync with the name, without colliding with other locations.
-      update.slug = await generateUniqueSlug(
-        `${data.name ?? current.name} ${data.city ?? current.city}`,
-        (candidate) => locationRepo.slugExists(candidate, id),
-        { fallback: 'location' }
-      )
-    }
 
-    const location = await locationRepo.updateLocation(id, update)
+    // Keep the public URL in sync with the name, without colliding with other locations.
+    const location =
+      nameChanged || cityChanged
+        ? await withUniqueSlug(
+            () =>
+              generateUniqueSlug(
+                `${data.name ?? current.name} ${data.city ?? current.city}`,
+                (candidate) => locationRepo.slugExists(candidate, id),
+                { fallback: 'location' }
+              ),
+            (slug) => locationRepo.updateLocation(id, { ...update, slug })
+          )
+        : await locationRepo.updateLocation(id, update)
     if (!location) throw new NotFoundError('Location')
     return location
   }

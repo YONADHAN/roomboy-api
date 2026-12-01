@@ -26,6 +26,18 @@ test('always restricts to active, non-deleted properties', () => {
   assert.deepEqual(build({}), { status: 'active', isDeleted: { $ne: true } })
 })
 
+test('properties of inactive/deleted locations are excluded', () => {
+  const hidden = [new Types.ObjectId(), new Types.ObjectId()]
+  const filter = buildPublicPropertyFilter({
+    query: PublicPropertyQuerySchema.parse({}),
+    rawQuery: {},
+    definitions,
+    locationId: null,
+    hiddenLocationIds: hidden,
+  })
+  assert.deepEqual(filter, { status: 'active', isDeleted: { $ne: true }, location: { $nin: hidden } })
+})
+
 test('search input is regex-escaped (no ReDoS / regex errors)', () => {
   const filter = build({ search: '(a+)+$' })
   const and = filter.$and as { $or: { title: { $regex: string } }[] }[]

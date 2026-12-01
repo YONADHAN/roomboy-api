@@ -58,11 +58,11 @@ test('duplicate keys become 409 and cast errors 400', () => {
   assert.equal(invoke(cast).status, 400)
 })
 
-test('rate limiter blocks after the configured number of requests', () => {
-  const limiter = createRateLimiter({ windowMs: 60_000, max: 2, key: () => 'k' })
+test('rate limiter blocks after the configured number of requests', async () => {
+  const limiter = createRateLimiter({ name: 'em-test', windowMs: 60_000, max: 2, key: () => 'k', onStoreError: 'closed' })
   const res = { setHeader: () => undefined } as unknown as Response
   const outcomes: unknown[] = []
-  for (let i = 0; i < 3; i++) limiter({} as Request, res, (err?: unknown) => outcomes.push(err))
+  for (let i = 0; i < 3; i++) await limiter({} as Request, res, (err?: unknown) => outcomes.push(err))
   assert.equal(outcomes[0], undefined)
   assert.equal(outcomes[1], undefined)
   assert.equal((outcomes[2] as { statusCode: number }).statusCode, 429)

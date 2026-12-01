@@ -37,8 +37,27 @@ test('rejects tampered tokens and refresh tokens used as access tokens', async (
   const tampered = token.slice(0, -2) + (token.endsWith('aa') ? 'bb' : 'aa')
   assert.ok((await run(middleware, withCookie(tampered))) instanceof SessionExpiredError)
 
-  const refresh = jwtService.signRefreshToken({ userId, role: 'admin', tv: 0 })
+  const refresh = jwtService.signRefreshToken({ userId, role: 'admin', tv: 0, sid: 's1', jti: 'j1' })
   assert.ok((await run(middleware, withCookie(refresh))) instanceof SessionExpiredError)
+})
+
+test('refresh tokens carry a session id and token id; tokens without them are rejected', () => {
+  const token = jwtService.signRefreshToken({ userId, role: 'admin', tv: 1, sid: 's1', jti: 'j1' })
+  assert.deepEqual(jwtService.verifyRefreshToken(token), { userId, role: 'admin', tv: 1, sid: 's1', jti: 'j1' })
+
+  const legacy = jwt.sign({ userId, role: 'admin', tv: 1 }, process.env.JWT_REFRESH_SECRET as string, {
+    audience: 'roomboy-refresh',
+    issuer: 'roomboy-api',
+  })
+  assert.throws(() => jwtService.verifyRefreshToken(legacy))
+})
+
+test('access tokens do not carry refresh session identifiers', () => {
+  const refreshPayload = { userId, role: 'admin' as const, tv: 0, sid: 's1', jti: 'j1' }
+  const access = jwtService.signAccessToken(refreshPayload)
+  const decoded = jwt.decode(access) as Record<string, unknown>
+  assert.equal(decoded.sid, undefined)
+  assert.equal(decoded.jti, undefined)
 })
 
 test('accepts a valid token and takes the role from the database, not the token', async () => {

@@ -97,5 +97,7 @@ PropertySchema.index({
 // Public listing: active, non-deleted, newest first.
 PropertySchema.index({ status: 1, isDeleted: 1, createdAt: -1 })
 PropertySchema.index({ location: 1, isDeleted: 1 })
+// Image reference checks before deleting an uploaded image (multikey).
+PropertySchema.index({ images: 1 })
 
 export const PropertyModel = model<IProperty>('Property', PropertySchema)

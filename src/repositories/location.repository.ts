@@ -1,3 +1,4 @@
+import { Types } from 'mongoose'
 import { LocationModel, ILocation } from '@/models/location.model.js'
 import { escapeRegex } from '@/validations/common.validation.js'
 
@@ -62,6 +63,14 @@ export class LocationRepository {
 
   async getLocationBySlug(slug: string): Promise<ILocation | null> {
     return await LocationModel.findOne({ slug: slug.toLowerCase(), ...NOT_DELETED })
+  }
+
+  /** Ids of locations whose properties must not appear on the public site. */
+  async getHiddenLocationIds(): Promise<Types.ObjectId[]> {
+    const rows = await LocationModel.find({ $or: [{ isActive: false }, { isDeleted: true }] })
+      .select('_id')
+      .lean()
+    return rows.map((row) => row._id as Types.ObjectId)
   }
 
   /** Includes soft-deleted rows because the unique index does too. */

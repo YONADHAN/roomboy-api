@@ -100,7 +100,8 @@ const baseProperty = () => ({
   title: 'Sea View Apartment', status: 'active', location: locId,
   address: { city: 'Kochi', locality: 'Kakkanad', street: 'Main Rd' },
   coordinates: { lat: 10.01, lng: 76.35 },
-  images: ['https://res.cloudinary.com/demo/image/upload/sample.jpg'],
+  // Images must come from confirmed signed uploads (covered by the upload runtime checks).
+  images: [],
 })
 await step('property create with empty optional attributes (admin form payload) succeeds', async () => {
   const r = await call('POST', '/api/v1/admin/properties', { ...baseProperty(), attributes: { monthly_rent: 15000, property_type: '', amenities: [] } })

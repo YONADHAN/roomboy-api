@@ -8,6 +8,7 @@ import locationRoutes from '@/routes/location.routes.js'
 import businessContactRoutes from '@/routes/business_contact.routes.js'
 import fieldDefinitionRoutes from '@/routes/field-definition.routes.js'
 import propertyRoutes from '@/routes/property.routes.js'
+import uploadRoutes from '@/routes/upload.routes.js'
 import publicPropertyRoutes from '@/routes/public-property.routes.js'
 import publicLocationRoutes from '@/routes/public-location.routes.js'
 import { errorMiddleware, notFoundHandler } from '@/middlewares/error.middleware.js'
@@ -19,9 +20,8 @@ export const createApp = () => {
   const app = express()
 
   app.disable('x-powered-by')
-  if (env.TRUST_PROXY) {
-    app.set('trust proxy', 1) // Behind Render/Railway/Nginx: needed for correct client IPs.
-  }
+  // Number of trusted proxy hops (Render/Railway/Nginx); false ignores X-Forwarded-For.
+  app.set('trust proxy', env.TRUST_PROXY)
 
   app.use(securityHeaders)
   app.use(cors(buildCorsOptions()))
@@ -47,6 +47,7 @@ export const createApp = () => {
   app.use('/api/v1/admin/business-contacts', businessContactRoutes)
   app.use('/api/v1/admin/field-definitions', fieldDefinitionRoutes)
   app.use('/api/v1/admin/properties', propertyRoutes)
+  app.use('/api/v1/admin/uploads', uploadRoutes)
   app.use('/api/v1/public/locations', publicLocationRoutes)
   app.use('/api/v1/public', publicPropertyRoutes)
 

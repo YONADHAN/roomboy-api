@@ -12,18 +12,24 @@ export type PublicPropertyDocument = Pick<
 
 const PUBLIC_VISIBILITY = { status: 'active' as const, isDeleted: { $ne: true } }
 
+/** Properties of inactive/deleted locations are hidden as well. */
+const visibility = (hiddenLocationIds: Types.ObjectId[]) => ({
+  ...PUBLIC_VISIBILITY,
+  location: { $nin: hiddenLocationIds },
+})
+
 export class PublicPropertyRepository {
-  async findById(id: string): Promise<PublicPropertyDocument | null> {
-    return await PropertyModel.findOne({ _id: id, ...PUBLIC_VISIBILITY })
+  async findById(id: string, hiddenLocationIds: Types.ObjectId[]): Promise<PublicPropertyDocument | null> {
+    return await PropertyModel.findOne({ _id: id, ...visibility(hiddenLocationIds) })
       .select(PUBLIC_PROJECTION)
       .lean<PublicPropertyDocument>()
   }
 
   /** Resolves the SEO slug, falling back to the legacy propertyId used in older links. */
-  async findBySlug(slug: string): Promise<PublicPropertyDocument | null> {
+  async findBySlug(slug: string, hiddenLocationIds: Types.ObjectId[]): Promise<PublicPropertyDocument | null> {
     return await PropertyModel.findOne({
       $or: [{ slug: slug.toLowerCase() }, { propertyId: slug }],
-      ...PUBLIC_VISIBILITY,
+      ...visibility(hiddenLocationIds),
     })
       .select(PUBLIC_PROJECTION)
       .lean<PublicPropertyDocument>()

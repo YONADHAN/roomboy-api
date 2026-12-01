@@ -3,6 +3,7 @@ import { PropertyQueryDTO } from '@/validations/property.validation.js'
 import { escapeRegex } from '@/validations/common.validation.js'
 
 const NOT_DELETED = { isDeleted: { $ne: true } }
+const WITHOUT_SLUG = { $or: [{ slug: { $exists: false } }, { slug: null }, { slug: '' }] }
 
 export class PropertyRepository {
   async create(data: Partial<IProperty>): Promise<IProperty> {
@@ -95,13 +96,12 @@ export class PropertyRepository {
   }
 
   async findWithoutSlug(limit: number) {
-    return await PropertyModel.find({ $or: [{ slug: { $exists: false } }, { slug: null }, { slug: '' }] })
-      .select('_id title')
-      .limit(limit)
-      .lean()
+    return await PropertyModel.find(WITHOUT_SLUG).select('_id title').limit(limit).lean()
   }
 
-  async setSlug(id: string, slug: string): Promise<void> {
-    await PropertyModel.updateOne({ _id: id }, { $set: { slug } })
+  /** Returns false when another writer assigned a slug first. */
+  async setSlugIfMissing(id: string, slug: string): Promise<boolean> {
+    const result = await PropertyModel.updateOne({ _id: id, ...WITHOUT_SLUG }, { $set: { slug } })
+    return result.modifiedCount === 1
   }
 }

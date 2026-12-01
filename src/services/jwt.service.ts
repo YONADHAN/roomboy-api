@@ -10,10 +10,22 @@ export interface TokenPayload {
   tv: number
 }
 
+export interface RefreshTokenPayload extends TokenPayload {
+  /** Session (signed-in browser) the token belongs to. */
+  sid: string
+  /** Id of this specific refresh token; replaced on every refresh. */
+  jti: string
+}
+
 const TokenPayloadSchema = z.object({
   userId: z.string().min(1),
   role: z.enum(['user', 'admin']),
   tv: z.number().int().min(0),
+})
+
+const RefreshTokenPayloadSchema = TokenPayloadSchema.extend({
+  sid: z.string().min(1),
+  jti: z.string().min(1),
 })
 
 const ACCESS_AUDIENCE = 'roomboy-access'
@@ -23,9 +35,9 @@ const ISSUER = 'roomboy-api'
 type ExpiresIn = NonNullable<jwt.SignOptions['expiresIn']>
 
 export class JWTService {
-  signAccessToken(payload: TokenPayload): string {
+  signAccessToken({ userId, role, tv }: TokenPayload): string {
     const env = getEnv()
-    return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
+    return jwt.sign({ userId, role, tv }, env.JWT_ACCESS_SECRET, {
       expiresIn: env.ACCESS_TOKEN_EXPIRY as ExpiresIn,
       audience: ACCESS_AUDIENCE,
       issuer: ISSUER,
@@ -33,9 +45,9 @@ export class JWTService {
     })
   }
 
-  signRefreshToken(payload: TokenPayload): string {
+  signRefreshToken({ userId, role, tv, sid, jti }: RefreshTokenPayload): string {
     const env = getEnv()
-    return jwt.sign(payload, env.JWT_REFRESH_SECRET, {
+    return jwt.sign({ userId, role, tv, sid, jti }, env.JWT_REFRESH_SECRET, {
       expiresIn: env.REFRESH_TOKEN_EXPIRY as ExpiresIn,
       audience: REFRESH_AUDIENCE,
       issuer: ISSUER,
@@ -53,12 +65,13 @@ export class JWTService {
     return TokenPayloadSchema.parse(decoded)
   }
 
-  verifyRefreshToken(token: string): TokenPayload {
+  /** Tokens issued before sessions existed (no sid/jti) are rejected: the user signs in again. */
+  verifyRefreshToken(token: string): RefreshTokenPayload {
     const decoded = jwt.verify(token, getEnv().JWT_REFRESH_SECRET, {
       audience: REFRESH_AUDIENCE,
       issuer: ISSUER,
       algorithms: ['HS256'],
     })
-    return TokenPayloadSchema.parse(decoded)
+    return RefreshTokenPayloadSchema.parse(decoded)
   }
 }

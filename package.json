@@ -13,7 +13,8 @@
     "format": "prettier --write src",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "node --import tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
-    "smoke": "node scripts/smoke-test.mjs"
+    "smoke": "node scripts/smoke-test.mjs",
+    "db:duplicates": "tsx src/scripts/db-duplicates.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
@@ -36,6 +37,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@redis/client": "6.3.1",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

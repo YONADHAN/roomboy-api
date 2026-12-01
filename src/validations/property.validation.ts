@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { PROPERTY_STATUSES } from '@/models/property.model.js'
-import { httpUrlSchema, objectIdSchema } from '@/validations/common.validation.js'
+import { httpsUrlSchema, objectIdSchema } from '@/validations/common.validation.js'
 
 const addressSchema = z.object({
   street: z.string().trim().max(300).optional(),
@@ -23,7 +23,7 @@ export const CreatePropertySchema = z.object({
   coordinates: coordinatesSchema,
   // Values are validated against field definitions in DynamicAttributeValidationService.
   attributes: z.record(z.string(), z.unknown()).optional(),
-  images: z.array(httpUrlSchema).max(MAX_PROPERTY_IMAGES).optional(),
+  images: z.array(httpsUrlSchema).max(MAX_PROPERTY_IMAGES).optional(),
 })
 
 export const UpdatePropertySchema = z.object({
@@ -33,7 +33,7 @@ export const UpdatePropertySchema = z.object({
   address: addressSchema.partial().optional(),
   coordinates: coordinatesSchema.optional(),
   attributes: z.record(z.string(), z.unknown()).optional(),
-  images: z.array(httpUrlSchema).max(MAX_PROPERTY_IMAGES).optional(),
+  images: z.array(httpsUrlSchema).max(MAX_PROPERTY_IMAGES).optional(),
 })
 
 export const PropertyQuerySchema = z.object({

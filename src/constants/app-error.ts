@@ -38,6 +38,19 @@ export class ForbiddenError extends AppError {
   }
 }
 
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string, code = 'SERVICE_UNAVAILABLE') {
+    super(message, 503, code)
+  }
+}
+
+/** A dependency (e.g. Cloudinary) failed or answered unexpectedly. */
+export class BadGatewayError extends AppError {
+  constructor(message: string, code = 'BAD_GATEWAY') {
+    super(message, 502, code)
+  }
+}
+
 export class TooManyRequestsError extends AppError {
   constructor(message = 'Too many requests, please try again later') {
     super(message, 429, 'TOO_MANY_REQUESTS')

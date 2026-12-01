@@ -10,6 +10,9 @@ export const objectIdSchema = z
 /** Only http(s) URLs: blocks `javascript:` / `data:` URLs that `z.url()` would accept. */
 export const httpUrlSchema = z.url({ protocol: /^https?$/, message: 'must be a valid http(s) URL' }).max(2048)
 
+/** Images are embedded in HTTPS pages: plain http would be blocked or flagged as mixed content. */
+export const httpsUrlSchema = z.url({ protocol: /^https$/, message: 'must be a valid https URL' }).max(2048)
+
 /** Parses "true"/"false" query strings; anything else is rejected (z.coerce.boolean treats "false" as true). */
 export const booleanQuerySchema = z
   .enum(['true', 'false'])

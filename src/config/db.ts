@@ -15,7 +15,8 @@ export const connectDB = async (): Promise<void> => {
   mongoose.connection.on('error', (error) => console.error('❌ MongoDB error:', error.message))
 
   try {
-    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 })
+    // Indexes are created explicitly (and verified) by ensureIndexes() at startup.
+    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000, autoIndex: false })
     console.log(`✅ MongoDB connected (${redactMongoUri(MONGODB_URI)})`)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
